@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AOT;
 using UnityEngine;
@@ -166,6 +167,17 @@ namespace WebXR
         visibilityStateChanged = false;
         OnVisibilityChange?.Invoke(visibilityState);
       }
+      if (!clearedPlanesOnXRChange)
+      {
+        // New session or end of session, the planes of the previous session are gone
+        clearedPlanesOnXRChange = true;
+        planesFrame = -1;
+        if (planes.Count > 0)
+        {
+          planes.Clear();
+          OnPlanesUpdate?.Invoke(planes);
+        }
+      }
       if (this.xrState == WebXRState.NORMAL)
       {
         return;
@@ -213,6 +225,14 @@ namespace WebXR
           OnViewerHitTestUpdate?.Invoke(viewerHitTestPose);
         }
       }
+
+      if (OnPlanesUpdate != null)
+      {
+        if (GetPlanesFromPlanesArray())
+        {
+          OnPlanesUpdate?.Invoke(planes);
+        }
+      }
     }
 
     private void UpdateXRCameras()
@@ -253,6 +273,7 @@ namespace WebXR
       Native.InitControllersArray(controllersArray);
       Native.InitHandsArray(handsArray);
       Native.InitViewerHitTestPoseArray(viewerHitTestPoseArray);
+      Native.InitPlanesArray(planesArray);
       Native.InitXRSharedArray(sharedArray);
 #endif
     }
@@ -271,6 +292,9 @@ namespace WebXR
 
       [DllImport("__Internal")]
       public static extern void InitViewerHitTestPoseArray(float[] array);
+
+      [DllImport("__Internal")]
+      public static extern void InitPlanesArray(float[] array);
 
       [DllImport("__Internal")]
       public static extern void ToggleAR();
@@ -340,6 +364,11 @@ namespace WebXR
 
     internal static event HitTestUpdate OnViewerHitTestUpdate;
 
+    // The list and the planes in it are reused, copy what should be kept
+    public delegate void PlanesUpdate(List<WebXRPlaneData> planes);
+
+    internal static event PlanesUpdate OnPlanesUpdate;
+
     internal delegate void StartXREvent(int viewsCount,
         float left_x, float left_y, float left_w, float left_h,
         float right_x, float right_y, float right_w, float right_h);
@@ -372,6 +401,16 @@ namespace WebXR
     // Shared array for hit-test pose data
     float[] viewerHitTestPoseArray = new float[9];
 
+    // Shared array for detected planes data
+    // frame, enabled, planes count, and for each plane: id, orientation, position, rotation,
+    // center, size, last changed time, points count and the outline points (x, z)
+    // Keep the sizes in sync with XRPlanesData in webxr.jspre
+    const int maxPlanes = 32;
+    const int maxPlanePolygonPoints = 64;
+    const int planesArrayHeaderSize = 3;
+    const int planeSize = 15 + maxPlanePolygonPoints * 2;
+    float[] planesArray = new float[planesArrayHeaderSize + maxPlanes * planeSize];
+
     bool viewerHitTestOn = false;
 
     private bool updatedControllersOnEnd = true;
@@ -383,6 +422,11 @@ namespace WebXR
     private WebXRControllerData controller2 = new WebXRControllerData();
 
     private WebXRHitPoseData viewerHitTestPose = new WebXRHitPoseData();
+
+    private bool clearedPlanesOnXRChange = true;
+    private int planesFrame = -1;
+    private readonly List<WebXRPlaneData> planes = new List<WebXRPlaneData>();
+    private readonly List<WebXRPlaneData> planesPool = new List<WebXRPlaneData>();
 
     internal WebXRDisplayCapabilities capabilities = new WebXRDisplayCapabilities();
 
@@ -423,6 +467,7 @@ namespace WebXR
       this.rightRect = rightRect;
       viewerHitTestOn = false;
       reportedXRStateSwitch = false;
+      clearedPlanesOnXRChange = false;
       if (state != WebXRState.NORMAL)
       {
         visibilityStateChanged = true;
@@ -627,6 +672,54 @@ namespace WebXR
         handObject.joints[i].radius = handsArray[arrayPosition++];
       }
 
+      return true;
+    }
+
+    // Returns true when there is new planes data from the browser
+    bool GetPlanesFromPlanesArray()
+    {
+      int frameNumber = (int)planesArray[0];
+      if (planesFrame == frameNumber)
+      {
+        return false;
+      }
+
+      planesFrame = frameNumber;
+      bool enabled = planesArray[1] != 0;
+      int count = enabled ? Mathf.Clamp((int)planesArray[2], 0, maxPlanes) : 0;
+      if (count == 0 && planes.Count == 0)
+      {
+        return false;
+      }
+
+      planes.Clear();
+      for (int i = 0; i < count; i++)
+      {
+        if (planesPool.Count <= i)
+        {
+          planesPool.Add(new WebXRPlaneData());
+        }
+        WebXRPlaneData planeData = planesPool[i];
+        int arrayPosition = planesArrayHeaderSize + i * planeSize;
+        planeData.id = (int)planesArray[arrayPosition++];
+        planeData.orientation = (WebXRPlaneOrientation)(int)planesArray[arrayPosition++];
+        planeData.position = new Vector3(planesArray[arrayPosition++], planesArray[arrayPosition++], planesArray[arrayPosition++]);
+        planeData.rotation = new Quaternion(planesArray[arrayPosition++], planesArray[arrayPosition++], planesArray[arrayPosition++],
+            planesArray[arrayPosition++]);
+        planeData.center = new Vector2(planesArray[arrayPosition++], planesArray[arrayPosition++]);
+        planeData.size = new Vector2(planesArray[arrayPosition++], planesArray[arrayPosition++]);
+        planeData.lastChangedTime = planesArray[arrayPosition++];
+        planeData.pointsCount = Mathf.Clamp((int)planesArray[arrayPosition++], 0, maxPlanePolygonPoints);
+        if (planeData.polygon.Length < planeData.pointsCount)
+        {
+          planeData.polygon = new Vector3[planeData.pointsCount];
+        }
+        for (int j = 0; j < planeData.pointsCount; j++)
+        {
+          planeData.polygon[j] = new Vector3(planesArray[arrayPosition++], 0, planesArray[arrayPosition++]);
+        }
+        planes.Add(planeData);
+      }
       return true;
     }
 

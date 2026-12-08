@@ -74,6 +74,16 @@ namespace WebXR
       remove => WebXRSubsystem.OnViewerHitTestUpdate -= value;
     }
 
+    /// <summary>
+    /// The planes that the browser detects, sent when there is new data and when the XR session ends (empty list).
+    /// Needs the plane_detection optional feature in WebXRSettings.
+    /// </summary>
+    public static event WebXRSubsystem.PlanesUpdate OnPlanesUpdate
+    {
+      add => WebXRSubsystem.OnPlanesUpdate += value;
+      remove => WebXRSubsystem.OnPlanesUpdate -= value;
+    }
+
     public bool isSupportedAR
     {
       get

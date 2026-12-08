@@ -21,7 +21,10 @@ namespace WebXR
     public enum ExtraFeatureTypes
     {
       hit_test = 1,
-      hand_tracking = 2
+      hand_tracking = 2,
+      // Sent to the browser as "plane-detection".
+      // "Everything" (-1, the AR default) includes it, so it is requested as an optional feature.
+      plane_detection = 4
     }
 
     [Header("VR Settings")]

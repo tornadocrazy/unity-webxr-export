@@ -17,6 +17,13 @@
     "name": "De-Panther",
     "url": "https://github.com/De-Panther/unity-webxr-export"
   },
+  "samples": [
+    {
+      "displayName": "Plane Detection",
+      "description": "A component that draws the planes detected in an AR session, horizontal and vertical in different colors.",
+      "path": "Samples~/PlaneDetection"
+    }
+  ],
   "dependencies": {
     "com.unity.xr.management": "3.2.13"
   }

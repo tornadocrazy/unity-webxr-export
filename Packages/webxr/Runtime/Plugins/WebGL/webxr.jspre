@@ -101,6 +101,7 @@ void main()
         this.handLeft = new XRHandData();
         this.handRight = new XRHandData();
         this.viewerHitTestPose = new XRHitPoseData();
+        this.planes = new XRPlanesData();
         this.frameNumber = 0;
         this.touchIDs = [];
         this.touches = [];
@@ -265,6 +266,51 @@ void main()
         }
       }
     
+      // Detected planes (WebXR Plane Detection Module), shared with Unity as one float array:
+      // [frame, enabled, planesCount] and then maxPlanes blocks of planeSize floats:
+      // id, orientation (0 unknown, 1 horizontal, 2 vertical), position xyz, rotation xyzw,
+      // center xz and size xz of the polygon bounds (plane space), lastChangedTime, pointsCount,
+      // and maxPolygonPoints polygon points as xz pairs (plane space).
+      // Keep the sizes in sync with WebXRSubsystem.cs
+      function XRPlanesData() {
+        this.maxPlanes = 32;
+        this.maxPolygonPoints = 64;
+        this.planeHeaderSize = 15;
+        this.planeSize = this.planeHeaderSize + this.maxPolygonPoints * 2;
+        this.frameIndex = 0;
+        this.enabledIndex = 0;
+        this.countIndex = 0;
+        this.planesStartIndex = 0;
+        this.hasIndices = false;
+        // Was the 'plane-detection' feature granted to the current session
+        this.enabled = false;
+        // XRPlane object to a number that stays the same for as long as the browser keeps the plane
+        this.ids = (typeof Map !== 'undefined') ? new Map() : null;
+        this.nextId = 1;
+
+        this.setIndices = function(index) {
+          this.hasIndices = (typeof index === 'number') && !isNaN(index);
+          this.frameIndex = index++;
+          this.enabledIndex = index++;
+          this.countIndex = index++;
+          this.planesStartIndex = index;
+        }
+
+        // Start of session, end of session, or the browser stopped giving planes
+        this.reset = function(enabled) {
+          this.enabled = !!enabled && this.hasIndices && this.ids != null;
+          if (this.ids) {
+            this.ids.clear();
+          }
+          this.nextId = 1;
+          if (this.hasIndices) {
+            HEAPF32[this.frameIndex] = -1; // XRPlanesData.frame
+            HEAPF32[this.enabledIndex] = this.enabled ? 1 : 0; // XRPlanesData.enabled
+            HEAPF32[this.countIndex] = 0; // XRPlanesData.planesCount
+          }
+        }
+      }
+
       function lerp(start, end, percentage)
       {
         return start + (end - start) * percentage;
@@ -508,6 +554,8 @@ void main()
         
         this.removeRemainingTouches();
         this.touchEventQueue.length = 0;
+
+        this.xrData.planes.reset(false);
 
         HEAPF32[this.xrData.controllerA.frameIndex] = -1; // XRControllerData.frame
         HEAPF32[this.xrData.controllerB.frameIndex] = -1; // XRControllerData.frame
@@ -999,6 +1047,114 @@ void main()
         }
       }
     
+      // Did the browser grant 'plane-detection' to this session
+      XRManager.prototype.isPlaneDetectionGranted = function (session) {
+        try {
+          if (session.enabledFeatures) {
+            return Array.prototype.indexOf.call(session.enabledFeatures, 'plane-detection') !== -1;
+          }
+          // Browsers without XRSession.enabledFeatures: try only if the settings asked for it.
+          // getXRPlanesData turns it off again if the frame has no detectedPlanes.
+          var webXRSettings = this.gameModule.WebXR.Settings;
+          var requested = session.isAR ? webXRSettings.AROptionalFeatures : webXRSettings.VROptionalFeatures;
+          return !!requested && requested.indexOf('plane-detection') !== -1;
+        } catch (error) {
+          return false;
+        }
+      }
+
+      XRManager.prototype.getXRPlanesData = function(frame, refSpace, xrData) {
+        var planesData = xrData.planes;
+        var detectedPlanes = null;
+        try {
+          detectedPlanes = frame.detectedPlanes;
+        } catch (error) {
+          detectedPlanes = null;
+        }
+        if (!detectedPlanes) {
+          // Not available after all, stop asking for the rest of the session.
+          planesData.reset(false);
+          return;
+        }
+        var ids = planesData.ids;
+        var count = 0;
+        var index = planesData.planesStartIndex;
+        detectedPlanes.forEach(function (plane) {
+          if (count >= planesData.maxPlanes) {
+            return;
+          }
+          var id = ids.get(plane);
+          if (id === undefined) {
+            id = planesData.nextId++;
+            ids.set(plane, id);
+          }
+          var pose = null;
+          var polygon = null;
+          try {
+            pose = frame.getPose(plane.planeSpace, refSpace);
+            polygon = plane.polygon;
+          } catch (error) {
+            pose = null;
+          }
+          if (!pose || !polygon) {
+            return;
+          }
+          var position = pose.transform.position;
+          var orientation = pose.transform.orientation;
+          var pointsLength = polygon.length;
+          // Some browsers close the outline by repeating the first point at the end
+          if (pointsLength > 1
+              && Math.abs(polygon[0].x - polygon[pointsLength - 1].x) < 0.000001
+              && Math.abs(polygon[0].z - polygon[pointsLength - 1].z) < 0.000001) {
+            pointsLength--;
+          }
+          var minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+          for (var i = 0; i < pointsLength; i++) {
+            var point = polygon[i];
+            if (i == 0 || point.x < minX) minX = point.x;
+            if (i == 0 || point.x > maxX) maxX = point.x;
+            if (i == 0 || point.z < minZ) minZ = point.z;
+            if (i == 0 || point.z > maxZ) maxZ = point.z;
+          }
+          var pointsCount = Math.min(pointsLength, planesData.maxPolygonPoints);
+
+          HEAPF32[index] = id; // XRPlaneData.id
+          HEAPF32[index + 1] = plane.orientation == 'horizontal' ? 1 : (plane.orientation == 'vertical' ? 2 : 0); // XRPlaneData.orientation
+          HEAPF32[index + 2] = position.x; // XRPlaneData.position[0]
+          HEAPF32[index + 3] = position.y; // XRPlaneData.position[1]
+          HEAPF32[index + 4] = -position.z; // XRPlaneData.position[2]
+          HEAPF32[index + 5] = -orientation.x; // XRPlaneData.rotation[0]
+          HEAPF32[index + 6] = -orientation.y; // XRPlaneData.rotation[1]
+          HEAPF32[index + 7] = orientation.z; // XRPlaneData.rotation[2]
+          HEAPF32[index + 8] = orientation.w; // XRPlaneData.rotation[3]
+          HEAPF32[index + 9] = (minX + maxX) * 0.5; // XRPlaneData.center[0]
+          HEAPF32[index + 10] = -(minZ + maxZ) * 0.5; // XRPlaneData.center[1]
+          HEAPF32[index + 11] = maxX - minX; // XRPlaneData.size[0]
+          HEAPF32[index + 12] = maxZ - minZ; // XRPlaneData.size[1]
+          HEAPF32[index + 13] = plane.lastChangedTime; // XRPlaneData.lastChangedTime
+          HEAPF32[index + 14] = pointsCount; // XRPlaneData.pointsCount
+          var pointIndex = index + planesData.planeHeaderSize;
+          for (var i = 0; i < pointsCount; i++) {
+            // More points than there is room for: take them evenly spread over the outline
+            var point = polygon[pointsCount == pointsLength ? i : Math.floor(i * pointsLength / pointsCount)];
+            HEAPF32[pointIndex++] = point.x; // XRPlaneData.polygon[i].x
+            HEAPF32[pointIndex++] = -point.z; // XRPlaneData.polygon[i].z
+          }
+          index += planesData.planeSize;
+          count++;
+        });
+        // Forget the planes the browser dropped
+        if (ids.size > detectedPlanes.size) {
+          ids.forEach(function (id, plane) {
+            if (!detectedPlanes.has(plane)) {
+              ids.delete(plane);
+            }
+          });
+        }
+        HEAPF32[planesData.countIndex] = count; // XRPlanesData.planesCount
+        HEAPF32[planesData.frameIndex] = xrData.frameNumber; // XRPlanesData.frame
+      }
+
       XRManager.prototype.onSessionStarted = function (session) {
         var webXRSettings = this.gameModule.WebXR.Settings;
         var glLayerOptions = {
@@ -1052,6 +1208,8 @@ void main()
           HEAPF32[this.xrData.controllerB.updatedGripIndex] = 0; // XRControllerData.updatedGrip
           HEAPF32[this.xrData.viewerHitTestPose.frameIndex] = -1; // XRHitPoseData.frame
           HEAPF32[this.xrData.viewerHitTestPose.availableIndex] = 0; // XRHitPoseData.available
+          this.xrData.planes.setIndices(Module.PlanesArrayOffset);
+          this.xrData.planes.reset(this.isPlaneDetectionGranted(session));
         }
         var thisXRMananger = this;
         session.requestReferenceSpace(refSpaceType).then(function (refSpace) {
@@ -1156,6 +1314,10 @@ void main()
           } else {
             HEAPF32[xrData.viewerHitTestPose.availableIndex] = 0; // XRHitPoseData.available
           }
+        }
+
+        if (xrData.planes.enabled) {
+          this.getXRPlanesData(frame, session.refSpace, xrData);
         }
     
         if (xrData.controllerA.updatedProfiles == 1 || xrData.controllerB.updatedProfiles == 1)

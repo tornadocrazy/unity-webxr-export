@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
-- WebXR plane detection: `plane_detection` optional feature in WebXRSettings, and `WebXRManager` events for added, updated and removed planes.
+- WebXR plane detection: `plane_detection` optional feature in WebXRSettings, and `WebXRManager.OnPlanesUpdate` with the detected planes.
 
 ## [0.25.0] - 2026-05-10
 ### Changed

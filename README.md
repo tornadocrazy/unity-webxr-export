@@ -102,8 +102,6 @@ Version 0.20.0 also dropped the support for Built-in Render Pipeline, which need
 
 [WebXR Hit Test Module](https://immersive-web.github.io/hit-test/) (Currently limited to viewer space Hit Test source) - Not using AR Foundation hit test
 
-[WebXR Plane Detection Module](https://immersive-web.github.io/real-world-geometry/plane-detection.html) - Not using AR Foundation planes, see [Plane Detection](Documentation/Plane-Detection.md)
-
 [WebXR Hand Input](https://github.com/immersive-web/webxr-hand-input) - Supports Unity XR Hands package
 
 [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles) using [WebXR Input Profiles Loader](https://github.com/De-Panther/webxr-input-profiles-loader) - Supports XR Interaction Toolkit

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace WebXR
@@ -75,34 +74,14 @@ namespace WebXR
       remove => WebXRSubsystem.OnViewerHitTestUpdate -= value;
     }
 
-    /// <summary>A new plane was detected. Needs the plane_detection optional feature in WebXRSettings.</summary>
-    public static event WebXRSubsystem.PlaneUpdate OnPlaneAdded
+    /// <summary>
+    /// The planes that the browser detects, sent when there is new data and when the XR session ends (empty list).
+    /// Needs the plane_detection optional feature in WebXRSettings.
+    /// </summary>
+    public static event WebXRSubsystem.PlanesUpdate OnPlanesUpdate
     {
-      add => WebXRSubsystem.OnPlaneAdded += value;
-      remove => WebXRSubsystem.OnPlaneAdded -= value;
-    }
-
-    /// <summary>The pose, size or outline of a detected plane changed.</summary>
-    public static event WebXRSubsystem.PlaneUpdate OnPlaneUpdated
-    {
-      add => WebXRSubsystem.OnPlaneUpdated += value;
-      remove => WebXRSubsystem.OnPlaneUpdated -= value;
-    }
-
-    /// <summary>A plane is no longer detected, or the XR session ended.</summary>
-    public static event WebXRSubsystem.PlaneUpdate OnPlaneRemoved
-    {
-      add => WebXRSubsystem.OnPlaneRemoved += value;
-      remove => WebXRSubsystem.OnPlaneRemoved -= value;
-    }
-
-    /// <summary>True when the browser granted the plane-detection feature to the current XR session.</summary>
-    public bool isPlaneDetectionEnabled
-    {
-      get
-      {
-        return subsystem != null && subsystem.planeDetectionEnabled;
-      }
+      add => WebXRSubsystem.OnPlanesUpdate += value;
+      remove => WebXRSubsystem.OnPlanesUpdate -= value;
     }
 
     public bool isSupportedAR
@@ -162,27 +141,6 @@ namespace WebXR
     public void StopViewerHitTest()
     {
       subsystem?.StopViewerHitTest();
-    }
-
-    /// <summary>Fills the list with the planes that are detected right now.</summary>
-    public void GetPlanes(List<WebXRPlaneData> result)
-    {
-      if (subsystem == null)
-      {
-        result.Clear();
-        return;
-      }
-      subsystem.GetPlanes(result);
-    }
-
-    public bool TryGetPlane(int id, out WebXRPlaneData planeData)
-    {
-      if (subsystem == null)
-      {
-        planeData = null;
-        return false;
-      }
-      return subsystem.TryGetPlane(id, out planeData);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
